@@ -1,0 +1,14 @@
+D:\3 kurs\Lr1-9_OOP\bin\Debug\net8.0-windows\Lr1-9_OOP.exe
+D:\3 kurs\Lr1-9_OOP\bin\Debug\net8.0-windows\Lr1-9_OOP.deps.json
+D:\3 kurs\Lr1-9_OOP\bin\Debug\net8.0-windows\Lr1-9_OOP.runtimeconfig.json
+D:\3 kurs\Lr1-9_OOP\bin\Debug\net8.0-windows\Lr1-9_OOP.dll
+D:\3 kurs\Lr1-9_OOP\bin\Debug\net8.0-windows\Lr1-9_OOP.pdb
+D:\3 kurs\Lr1-9_OOP\obj\Debug\net8.0-windows\Lr1-9_OOP.GeneratedMSBuildEditorConfig.editorconfig
+D:\3 kurs\Lr1-9_OOP\obj\Debug\net8.0-windows\Lr1-9_OOP.AssemblyInfoInputs.cache
+D:\3 kurs\Lr1-9_OOP\obj\Debug\net8.0-windows\Lr1-9_OOP.AssemblyInfo.cs
+D:\3 kurs\Lr1-9_OOP\obj\Debug\net8.0-windows\Lr1-9_OOP.csproj.CoreCompileInputs.cache
+D:\3 kurs\Lr1-9_OOP\obj\Debug\net8.0-windows\Lr1-9_OOP.dll
+D:\3 kurs\Lr1-9_OOP\obj\Debug\net8.0-windows\refint\Lr1-9_OOP.dll
+D:\3 kurs\Lr1-9_OOP\obj\Debug\net8.0-windows\Lr1-9_OOP.pdb
+D:\3 kurs\Lr1-9_OOP\obj\Debug\net8.0-windows\Lr1-9_OOP.genruntimeconfig.cache
+D:\3 kurs\Lr1-9_OOP\obj\Debug\net8.0-windows\ref\Lr1-9_OOP.dll
