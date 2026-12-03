@@ -1,9 +1,8 @@
+using ZeroKnowledgeVault.Domain.Interfaces;
+
 namespace ZeroKnowledgeVault.Domain;
 
-/// <summary>
-/// Спеціалізований запис: ліцензійний ключ програмного забезпечення.
-/// </summary>
-public class LicenseKeyEntry : VaultItem
+public class LicenseKeyEntry : VaultItem, IExpirable, IValidatable
 {
     private string _productName = string.Empty;
     private int _maxActivations;
@@ -11,11 +10,7 @@ public class LicenseKeyEntry : VaultItem
     public string ProductName
     {
         get => _productName;
-        set
-        {
-            _productName = value?.Trim() ?? string.Empty;
-            _updatedAt = DateTime.Now;
-        }
+        set { _productName = value?.Trim() ?? string.Empty; _updatedAt = DateTime.Now; }
     }
 
     public int MaxActivations
@@ -23,12 +18,13 @@ public class LicenseKeyEntry : VaultItem
         get => _maxActivations;
         set
         {
-            if (value < 1)
-                throw new ArgumentException("Кількість активацій повинна бути не менше 1.");
+            if (value < 1) throw new ArgumentException("Кількість активацій повинна бути не менше 1.");
             _maxActivations = value;
             _updatedAt = DateTime.Now;
         }
     }
+
+    public DateTime? ExpiresAt { get; set; }
 
     public LicenseKeyEntry() : base()
     {
@@ -36,27 +32,50 @@ public class LicenseKeyEntry : VaultItem
         _maxActivations = 1;
     }
 
-    public LicenseKeyEntry(string title, string productName, string licenseKey, int maxActivations)
+    public LicenseKeyEntry(string title, string productName, string licenseKey, int maxActivations, DateTime? expiresAt = null)
         : base(title, licenseKey)
     {
         ProductName = productName;
         MaxActivations = maxActivations;
+        ExpiresAt = expiresAt;
     }
 
     public LicenseKeyEntry(LicenseKeyEntry other) : base(other)
     {
         _productName = other._productName;
         _maxActivations = other._maxActivations;
+        ExpiresAt = other.ExpiresAt;
+    }
+
+    public bool IsExpired() => ExpiresAt.HasValue && ExpiresAt.Value.Date < DateTime.Today;
+
+    public int? GetDaysRemaining() =>
+        ExpiresAt.HasValue ? (ExpiresAt.Value.Date - DateTime.Today).Days : null;
+
+    public bool Validate(out string errorMessage)
+    {
+        if (string.IsNullOrWhiteSpace(_productName))
+        {
+            errorMessage = "Вкажіть назву програмного продукту.";
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(_secretValue))
+        {
+            errorMessage = "Ліцензійний ключ не може бути порожнім.";
+            return false;
+        }
+        errorMessage = string.Empty;
+        return true;
     }
 
     public override string GetCategory() => "Ліцензія";
-
     public override string GetPrimaryTarget() => $"{_productName} (ліміт: {_maxActivations} ПК)";
 
     public override string Show(bool revealSecret = false)
     {
         string key = revealSecret ? _secretValue : "XXXX-XXXX-••••-••••";
-        return $"[Ліцензія] {_title} | Продукт: {_productName} | Активацій: {_maxActivations} | Ключ: {key}";
+        string expBadge = IsExpired() ? " [ЛІЦЕНЗІЯ ЗАКІНЧИЛАСЯ!]" : ExpiresAt.HasValue ? $" [До: {ExpiresAt:dd.MM.yyyy}]" : "";
+        return $"[Ліцензія] {_title} | Продукт: {_productName} | Ключ: {key}{expBadge}";
     }
 
     public override VaultItem Clone() => new LicenseKeyEntry(this);

@@ -1,11 +1,9 @@
 using ZeroKnowledgeVault.Application;
 using ZeroKnowledgeVault.Domain;
+using ZeroKnowledgeVault.Domain.Interfaces;
 
 namespace ZeroKnowledgeVault.Storage;
 
-/// <summary>
-/// Контейнер поліморфних записів сховища з підтримкою пошуку, редагування та сортування.
-/// </summary>
 public class VaultContainer
 {
     private readonly List<VaultItem> _items = [];
@@ -32,6 +30,12 @@ public class VaultContainer
         ArgumentNullException.ThrowIfNull(vault);
         ArgumentNullException.ThrowIfNull(item);
 
+        // Використання інтерфейсу IValidatable перед збереженням
+        if (item is IValidatable validatable && !validatable.Validate(out string error))
+        {
+            throw new InvalidOperationException($"Помилка валідації (IValidatable): {error}");
+        }
+
         if (vault._items.Any(existing => existing == item))
             throw new InvalidOperationException($"Запис '{item.Title}' ({item.GetCategory()}) вже існує у сховищі.");
 
@@ -52,13 +56,18 @@ public class VaultContainer
 
     public static bool operator !(VaultContainer vault) => vault._items.Count == 0;
 
-    // ===== МЕТОДИ ПОШУКУ, РЕДАГУВАННЯ ТА СОРТУВАННЯ (Лабораторна №3) =====
+    /// <summary>
+    /// Поліморфна фільтрація через інтерфейс IExpirable.
+    /// </summary>
+    public IEnumerable<VaultItem> GetExpiredItems() =>
+        _items.Where(item => item is IExpirable expirable && expirable.IsExpired()).ToList();
 
     public void ReplaceAt(int index, VaultItem updatedItem)
     {
         if (index < 0 || index >= _items.Count)
             throw new IndexOutOfRangeException("Некоректний індекс для редагування.");
-        ArgumentNullException.ThrowIfNull(updatedItem);
+        if (updatedItem is IValidatable validatable && !validatable.Validate(out string error))
+            throw new InvalidOperationException($"Помилка валідації: {error}");
 
         _items[index] = updatedItem;
         LifecycleLogger.Log($"[VaultContainer] Відредаговано запис #{index}: '{updatedItem.Title}'.");
@@ -69,9 +78,7 @@ public class VaultContainer
         IEnumerable<VaultItem> result = _items;
 
         if (!string.IsNullOrWhiteSpace(category) && category != "Усі категорії")
-        {
             result = result.Where(x => x.GetCategory() == category);
-        }
 
         if (!string.IsNullOrWhiteSpace(query))
         {
@@ -84,23 +91,14 @@ public class VaultContainer
         return result.ToList();
     }
 
-    public void SortByTitle(bool ascending = true)
-    {
+    public void SortByTitle(bool ascending = true) =>
         _items.Sort((a, b) => ascending
             ? string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase)
             : string.Compare(b.Title, a.Title, StringComparison.OrdinalIgnoreCase));
-        LifecycleLogger.Log($"[VaultContainer] Відсортовано за назвою ({(ascending ? "А->Я" : "Я->А")}).");
-    }
 
-    public void SortByCategory()
-    {
+    public void SortByCategory() =>
         _items.Sort((a, b) => string.Compare(a.GetCategory(), b.GetCategory(), StringComparison.OrdinalIgnoreCase));
-        LifecycleLogger.Log("[VaultContainer] Відсортовано за категорією записів.");
-    }
 
-    public void SortByCreatedDate(bool ascending = true)
-    {
+    public void SortByCreatedDate(bool ascending = true) =>
         _items.Sort((a, b) => ascending ? (a < b ? -1 : 1) : (a > b ? -1 : 1));
-        LifecycleLogger.Log("[VaultContainer] Відсортовано за датою створення.");
-    }
 }

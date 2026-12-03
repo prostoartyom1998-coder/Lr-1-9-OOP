@@ -1,9 +1,8 @@
-﻿namespace ZeroKnowledgeVault.Domain;
+﻿using ZeroKnowledgeVault.Domain.Interfaces;
 
-/// <summary>
-/// Спеціалізований запис: зашифрована секретна нотатка (наприклад, seed-фрази або резервні коди).
-/// </summary>
-public class SecureNoteEntry : VaultItem
+namespace ZeroKnowledgeVault.Domain;
+
+public class SecureNoteEntry : VaultItem, IValidatable
 {
     private string _tags = string.Empty;
     private bool _isPinned;
@@ -11,27 +10,18 @@ public class SecureNoteEntry : VaultItem
     public string Tags
     {
         get => _tags;
-        set
-        {
-            _tags = value?.Trim() ?? string.Empty;
-            _updatedAt = DateTime.Now;
-        }
+        set { _tags = value?.Trim() ?? string.Empty; _updatedAt = DateTime.Now; }
     }
 
     public bool IsPinned
     {
         get => _isPinned;
-        set
-        {
-            _isPinned = value;
-            _updatedAt = DateTime.Now;
-        }
+        set { _isPinned = value; _updatedAt = DateTime.Now; }
     }
 
     public SecureNoteEntry() : base()
     {
         _tags = "#general";
-        _isPinned = false;
     }
 
     public SecureNoteEntry(string title, string noteContent, string tags, bool isPinned)
@@ -47,8 +37,18 @@ public class SecureNoteEntry : VaultItem
         _isPinned = other._isPinned;
     }
 
-    public override string GetCategory() => "Нотатка";
+    public bool Validate(out string errorMessage)
+    {
+        if (string.IsNullOrWhiteSpace(_secretValue))
+        {
+            errorMessage = "Текст секретної нотатки не може бути порожнім.";
+            return false;
+        }
+        errorMessage = string.Empty;
+        return true;
+    }
 
+    public override string GetCategory() => "Нотатка";
     public override string GetPrimaryTarget() =>
         $"{(IsPinned ? "📌 " : "")}Теги: {(string.IsNullOrEmpty(_tags) ? "без тегів" : _tags)}";
 
