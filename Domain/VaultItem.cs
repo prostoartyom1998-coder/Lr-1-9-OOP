@@ -3,70 +3,39 @@ using ZeroKnowledgeVault.Crypto;
 
 namespace ZeroKnowledgeVault.Domain;
 
-public abstract class VaultItem : IEquatable<VaultItem>
+/// <summary>
+/// Абстрактний базовий клас для кінцевих записів сховища (листя дерева Composite).
+/// </summary>
+public abstract class VaultItem : VaultNode, IEquatable<VaultItem>
 {
     private static readonly List<VaultItem> _globalRegistry = [];
     public static int TotalCreatedCount => _globalRegistry.Count;
     public static IReadOnlyList<VaultItem> Registry => _globalRegistry.AsReadOnly();
 
-    private readonly Guid _id;
-    private readonly DateTime _createdAt;
-
-    protected string _title = string.Empty;
     protected string _secretValue = string.Empty;
-    protected DateTime _updatedAt;
 
-    public Guid Id => _id;
-    public DateTime CreatedAt => _createdAt;
-    public DateTime UpdatedAt => _updatedAt;
-
-    public string Title
+    protected VaultItem() : base()
     {
-        get => _title;
-        set
-        {
-            if (string.IsNullOrWhiteSpace(value))
-                throw new ArgumentException("Назва запису не може бути порожньою.");
-            _title = value.Trim();
-            _updatedAt = DateTime.Now;
-        }
-    }
-
-    protected VaultItem()
-    {
-        _id = Guid.NewGuid();
-        _title = "Без назви";
         _secretValue = string.Empty;
-        _createdAt = DateTime.Now;
-        _updatedAt = _createdAt;
         RegisterInstance();
     }
 
-    protected VaultItem(string title, string secretValue)
+    protected VaultItem(string title, string secretValue) : base(title)
     {
-        _id = Guid.NewGuid();
-        Title = title;
         _secretValue = secretValue ?? string.Empty;
-        _createdAt = DateTime.Now;
-        _updatedAt = _createdAt;
         RegisterInstance();
     }
 
-    protected VaultItem(VaultItem other)
+    protected VaultItem(VaultItem other) : base(other)
     {
-        ArgumentNullException.ThrowIfNull(other);
-        _id = Guid.NewGuid();
-        _title = $"{other._title} (Копія)";
         _secretValue = other._secretValue;
-        _createdAt = DateTime.Now;
-        _updatedAt = _createdAt;
         RegisterInstance();
     }
 
     private void RegisterInstance()
     {
         _globalRegistry.Add(this);
-        LifecycleLogger.Log($"[{GetCategory()}:{_id.ToString()[..8]}] Створено екземпляр (усього в реєстрі: {TotalCreatedCount}).");
+        LifecycleLogger.Log($"[{GetCategory()}:{Id.ToString()[..8]}] Створено запис '{_title}' (усього в реєстрі: {TotalCreatedCount}).");
     }
 
     public static string GetRegistryReport()
@@ -77,9 +46,6 @@ public abstract class VaultItem : IEquatable<VaultItem>
         return $"Усього створено екземплярів: {TotalCreatedCount}\n" + string.Join("\n", lines);
     }
 
-    /// <summary>
-    /// Внутрішній метод читання секрету для експорту та шифрування (не публічна властивість).
-    /// </summary>
     internal string ReadSecretForExport() => _secretValue;
 
     public void UpdateSecret(string newSecret, SecureKey? activeKey = null)
@@ -89,14 +55,12 @@ public abstract class VaultItem : IEquatable<VaultItem>
 
         _secretValue = newSecret ?? string.Empty;
         _updatedAt = DateTime.Now;
-        LifecycleLogger.Log($"[{GetCategory()}:{_id.ToString()[..8]}] Секрет оновлено.");
+        LifecycleLogger.Log($"[{GetCategory()}:{Id.ToString()[..8]}] Секрет оновлено.");
     }
 
-    public abstract string GetCategory();
-    public abstract string GetPrimaryTarget();
     public abstract VaultItem Clone();
 
-    public virtual string Show(bool revealSecret = false)
+    public override string Show(bool revealSecret = false)
     {
         string secretDisplay = revealSecret ? _secretValue : "••••••••";
         return $"[{GetCategory()}] {_title} | {GetPrimaryTarget()} | Секрет: {secretDisplay}";
@@ -118,6 +82,6 @@ public abstract class VaultItem : IEquatable<VaultItem>
 
     public static bool operator ==(VaultItem? left, VaultItem? right) => left is null ? right is null : left.Equals(right);
     public static bool operator !=(VaultItem? left, VaultItem? right) => !(left == right);
-    public static bool operator <(VaultItem left, VaultItem right) => left._createdAt < right._createdAt;
-    public static bool operator >(VaultItem left, VaultItem right) => left._createdAt > right._createdAt;
+    public static bool operator <(VaultItem left, VaultItem right) => left.CreatedAt < right.CreatedAt;
+    public static bool operator >(VaultItem left, VaultItem right) => left.CreatedAt > right.CreatedAt;
 }

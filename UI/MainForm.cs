@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+п»їusing System.Security.Cryptography;
 using System.Text;
 using ZeroKnowledgeVault.Application;
 using ZeroKnowledgeVault.Crypto;
@@ -11,21 +11,25 @@ namespace ZeroKnowledgeVault.UI;
 
 public partial class MainForm : Form
 {
-    private  VaultContainer _vault = new();
+    private readonly VaultFolder _rootVault = new("Р“РѕР»РѕРІРЅРµ СЃС…РѕРІРёС‰Рµ (Root)", "РђСЂС…С–С‚РµРєС‚РѕСЂ Р±РµР·РїРµРєРё", "РљРѕСЂРµРЅРµРІРёР№ РєРѕРЅС‚РµР№РЅРµСЂ Zero-Knowledge");
+    private VaultFolder _selectedFolder;
+
+    private readonly VaultContainer _flatSearchBuffer = new();
     private readonly ICryptoProvider _cryptoProvider = new AesGcmCryptoProvider();
     private readonly IDataExporter[] _exporters = [new JsonDataExporter(), new XmlDataExporter()];
 
     private bool _revealSecrets;
+    private TreeView _treeFolders = null!;
     private DataGridView _gridEntries = null!;
     private TextBox _txtSearch = null!;
     private ComboBox _cmbCategoryFilter = null!;
-    private ComboBox _cmbSortField = null!;
     private CheckBox _chkRevealSecrets = null!;
     private ListBox _lstLifecycleLog = null!;
-    private Label _lblStats = null!;
+    private Label _lblCurrentFolder = null!;
 
     public MainForm()
     {
+        _selectedFolder = _rootVault;
         InitializeUI();
 
         LifecycleLogger.OnLogAdded += msg =>
@@ -36,100 +40,127 @@ public partial class MainForm : Form
                 _lstLifecycleLog.Items.Insert(0, msg);
         };
 
-        SeedPolymorphicData();
+        SeedHierarchicalData();
     }
 
-    private void SeedPolymorphicData()
+    private void SeedHierarchicalData()
     {
-        _vault += new PasswordEntry("GitHub Enterprise", "architect@company.ua", "Tr0ub4dor&3_2026", "https://github.com", DateTime.Today.AddDays(45));
-        _vault += new PasswordEntry("Старий корпоративний VPN", "vpn_user", "OldPass123", "https://vpn.company.ua", DateTime.Today.AddDays(-5)); // Прострочений
-        _vault += new LicenseKeyEntry("JetBrains Rider 2026", "JetBrains All Products", "JB26-9981-XKLP-4410", 3, DateTime.Today.AddMonths(8));
-        _vault += new SecureNoteEntry("AWS Root Recovery Codes", "8812-4410, 9921-0032, 7741-5519", "#aws #critical", true);
+        // РџРѕР±СѓРґРѕРІР° С–С”СЂР°СЂС…С–С— РѕР±'С”РєС‚С–РІ-РіСЂСѓРї Р·РіС–РґРЅРѕ Р· РјРµС‚РѕРґРёС‡РЅРёРјРё РІРєР°Р·С–РІРєР°РјРё Р›Р°Р±Рё в„–5:
+        // Root -> РџР°РїРєР° "Р РѕР±РѕС‚Р°" (Р· РїС–РґРїР°РїРєРѕСЋ "РҐРјР°СЂРЅР° С–РЅС„СЂР°СЃС‚СЂСѓРєС‚СѓСЂР°") + РџР°РїРєР° "РћСЃРѕР±РёСЃС‚Рµ"
+        var workFolder = new VaultFolder("Р РѕР±РѕС‚Р° С‚Р° DevOps", "TeamLead", "РљРѕСЂРїРѕСЂР°С‚РёРІРЅС– РѕР±Р»С–РєРѕРІС– Р·Р°РїРёСЃРё");
+        var cloudSubFolder = new VaultFolder("РҐРјР°СЂРЅР° С–РЅС„СЂР°СЃС‚СЂСѓРєС‚СѓСЂР°", "DevOps Engineer", "AWS / Azure РґРѕСЃС‚СѓРїРё");
+        var personalFolder = new VaultFolder("РћСЃРѕР±РёСЃС‚Рµ С‚Р° Р¤С–РЅР°РЅСЃРё", "Р’Р»Р°СЃРЅРёРє", "РџСЂРёРІР°С‚РЅС– РєР»СЋС‡С– С‚Р° РЅРѕС‚Р°С‚РєРё");
 
+        cloudSubFolder.Insert(new PasswordEntry("AWS Root Console", "ops@company.ua", "Aws#9912_Secure!", "https://aws.amazon.com", DateTime.Today.AddDays(60)));
+        cloudSubFolder.Insert(new SecureNoteEntry("AWS Root Recovery Codes", "8812-4410, 9921-0032, 7741-5519", "#aws #critical", true));
+
+        workFolder.Insert(new PasswordEntry("GitHub Enterprise", "architect@company.ua", "Tr0ub4dor&3_2026", "https://github.com", DateTime.Today.AddDays(45)));
+        workFolder.Insert(new PasswordEntry("РЎС‚Р°СЂРёР№ РєРѕСЂРїРѕСЂР°С‚РёРІРЅРёР№ VPN", "vpn_user", "OldPass123", "https://vpn.company.ua", DateTime.Today.AddDays(-5)));
+        workFolder.Insert(new LicenseKeyEntry("JetBrains Rider 2026", "JetBrains All Products", "JB26-9981-XKLP-4410", 3, DateTime.Today.AddMonths(8)));
+        workFolder.Insert(cloudSubFolder); // Р’РєР»Р°РґРµРЅР° РїС–РґРіСЂСѓРїР°
+
+        personalFolder.Insert(new PasswordEntry("РџРѕСЂС‚Р°Р» Р”С–СЏ.Р‘С–Р·РЅРµСЃ", "fop_ivanenko", "Diia#Secure2026!", "https://business.diia.gov.ua", DateTime.Today.AddDays(120)));
+        personalFolder.Insert(new SecureNoteEntry("Р РµР·РµСЂРІРЅРёР№ PIN СЃРµР№С„Р°", "РљРѕРґ: 4829-10", "#home #pin", false));
+
+        _rootVault.Insert(workFolder);
+        _rootVault.Insert(personalFolder);
+
+        RebuildFolderTree();
         RefreshGrid();
     }
 
     private void InitializeUI()
     {
-        Text = "Zero-Knowledge Password Vault — Лабораторна №4 (Інтерфейси, AES-GCM, JSON/XML)";
-        Size = new Size(1050, 700);
+        Text = "Zero-Knowledge Password Vault вЂ” Р›Р°Р±РѕСЂР°С‚РѕСЂРЅР° в„–5 (Р†С”СЂР°СЂС…С–СЏ РіСЂСѓРї, Composite С‚Р° Р†С‚РµСЂР°С‚РѕСЂРё)";
+        Size = new Size(1160, 720);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9.5f);
 
-        // Головне меню з інтерфейсним експортом/імпортом та криптографією
+        // РњРµРЅСЋ
         var menuStrip = new MenuStrip();
+        var menuGroups = new ToolStripMenuItem("Р“СЂСѓРїРё С‚Р° Р†С‚РµСЂР°С‚РѕСЂ (Р›Р°Р±Р° 5)");
+        menuGroups.DropDownItems.Add("РЎС‚РІРѕСЂРёС‚Рё РїС–РґРїР°РїРєСѓ РІ РѕР±СЂР°РЅС–Р№ РіСЂСѓРїС–...", null, (_, _) => CreateSubFolder());
+        menuGroups.DropDownItems.Add("Р†С‚РµСЂР°С‚РѕСЂ ForEach: Р·РЅР°Р№С‚Рё РІСЃС– РїСЂРѕСЃС‚СЂРѕС‡РµРЅС– РІ РіСЂСѓРїС–", null, (_, _) => RunIteratorExpiredAudit());
+        menuGroups.DropDownItems.Add("Р†С‚РµСЂР°С‚РѕСЂ ForEach: Р°СѓРґРёС‚ СЃР»Р°Р±РєРёС… РїР°СЂРѕР»С–РІ (< 75 Р±Р°Р»С–РІ)", null, (_, _) => RunIteratorWeakPasswordsAudit());
+        menuGroups.DropDownItems.Add("РћР±С–Р№С‚Рё РІСЃСЋ РіСЂСѓРїСѓ С‡РµСЂРµР· foreach (IEnumerable)", null, (_, _) => RunStandardForeachDemo());
 
-        var menuVault = new ToolStripMenuItem("Сховище");
-        menuVault.DropDownItems.Add("Додати новий запис...", null, (_, _) => AddNewEntry());
-        menuVault.DropDownItems.Add("Редагувати обраний...", null, (_, _) => EditSelectedEntry());
-        menuVault.DropDownItems.Add("Видалити обраний", null, (_, _) => DeleteSelectedEntry());
-        menuVault.DropDownItems.Add(new ToolStripSeparator());
-        menuVault.DropDownItems.Add("Перевірити прострочені (IExpirable)", null, (_, _) => ShowExpiredWarning());
-
-        // Динамічна побудова меню експорту/імпорту через масив інтерфейсів IDataExporter[] (Open/Closed Principle)
-        var menuTransfer = new ToolStripMenuItem("Експорт / Імпорт (IDataExporter)");
+        var menuTransfer = new ToolStripMenuItem("Р•РєСЃРїРѕСЂС‚ / Р†РјРїРѕСЂС‚ (IDataExporter)");
         foreach (var exporter in _exporters)
         {
-            menuTransfer.DropDownItems.Add($"Експортувати у {exporter.FormatName}...", null, (_, _) => RunExport(exporter));
-            menuTransfer.DropDownItems.Add($"Імпортувати з {exporter.FormatName}...", null, (_, _) => RunImport(exporter));
+            menuTransfer.DropDownItems.Add($"Р•РєСЃРїРѕСЂС‚СѓРІР°С‚Рё РѕР±СЂР°РЅСѓ РіСЂСѓРїСѓ Сѓ {exporter.FormatName}...", null, (_, _) => RunExport(exporter));
+            menuTransfer.DropDownItems.Add($"Р†РјРїРѕСЂС‚СѓРІР°С‚Рё Р· {exporter.FormatName} РІ РѕР±СЂР°РЅСѓ РіСЂСѓРїСѓ...", null, (_, _) => RunImport(exporter));
             menuTransfer.DropDownItems.Add(new ToolStripSeparator());
         }
 
-        var menuCrypto = new ToolStripMenuItem("Криптографія (ICryptoProvider)");
-        menuCrypto.DropDownItems.Add("Тест шифрування обраного запису (AES-256-GCM)", null, (_, _) => TestEncryptSelected());
-
-        menuStrip.Items.AddRange([menuVault, menuTransfer, menuCrypto]);
+        menuStrip.Items.AddRange([menuGroups, menuTransfer]);
         MainMenuStrip = menuStrip;
 
-        // Панель керування
-        var pnlTop = new Panel { Location = new Point(15, 35), Size = new Size(1005, 85), BorderStyle = BorderStyle.FixedSingle };
+        // Р›С–РІР° РїР°РЅРµР»СЊ: Р”РµСЂРµРІРѕ РіСЂСѓРї (TreeView)
+        var grpTree = new GroupBox { Text = "Р†С”СЂР°СЂС…С–СЏ РіСЂСѓРї СЃС…РѕРІРёС‰Р° (VaultGroup)", Location = new Point(15, 35), Size = new Size(290, 460) };
+        _treeFolders = new TreeView
+        {
+            Location = new Point(10, 25),
+            Size = new Size(270, 385),
+            HideSelection = false,
+            Font = new Font("Segoe UI", 9.5f)
+        };
+        _treeFolders.AfterSelect += (_, e) =>
+        {
+            if (e.Node?.Tag is VaultFolder folder)
+            {
+                _selectedFolder = folder;
+                RefreshGrid();
+            }
+        };
 
-        var btnAdd = new Button { Text = "+ Додати запис", Location = new Point(12, 12), Width = 130, Height = 30, BackColor = Color.FromArgb(230, 244, 234) };
-        btnAdd.Click += (_, _) => AddNewEntry();
+        var btnNewFolder = new Button { Text = "+ РќРѕРІР° РїС–РґРїР°РїРєР°", Location = new Point(10, 418), Width = 130, Height = 30 };
+        btnNewFolder.Click += (_, _) => CreateSubFolder();
 
-        var btnEdit = new Button { Text = "Редагувати", Location = new Point(150, 12), Width = 105, Height = 30 };
-        btnEdit.Click += (_, _) => EditSelectedEntry();
+        var btnAuditFolder = new Button { Text = "Р†С‚РµСЂР°С‚РѕСЂ (РђСѓРґРёС‚)", Location = new Point(148, 418), Width = 132, Height = 30, BackColor = Color.FromArgb(232, 240, 254) };
+        btnAuditFolder.Click += (_, _) => RunIteratorExpiredAudit();
 
-        var btnDelete = new Button { Text = "Видалити", Location = new Point(263, 12), Width = 95, Height = 30, BackColor = Color.FromArgb(252, 232, 230) };
+        grpTree.Controls.AddRange([_treeFolders, btnNewFolder, btnAuditFolder]);
+
+        // РџСЂР°РІР° РІРµСЂС…РЅСЏ РїР°РЅРµР»СЊ РєРµСЂСѓРІР°РЅРЅСЏ
+        var pnlTop = new Panel { Location = new Point(315, 35), Size = new Size(815, 90), BorderStyle = BorderStyle.FixedSingle };
+
+        _lblCurrentFolder = new Label
+        {
+            Text = "РћР±СЂР°РЅР° РіСЂСѓРїР°: Р“РѕР»РѕРІРЅРµ СЃС…РѕРІРёС‰Рµ",
+            Location = new Point(12, 10),
+            AutoSize = true,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            ForeColor = Color.FromArgb(25, 65, 130)
+        };
+
+        var btnAdd = new Button { Text = "+ Р”РѕРґР°С‚Рё Р·Р°РїРёСЃ Сѓ РіСЂСѓРїСѓ", Location = new Point(12, 42), Width = 165, Height = 32, BackColor = Color.FromArgb(230, 244, 234) };
+        btnAdd.Click += (_, _) => AddNewEntryToFolder();
+
+        var btnDelete = new Button { Text = "Р’РёРґР°Р»РёС‚Рё Р·Р°РїРёСЃ", Location = new Point(185, 42), Width = 125, Height = 32, BackColor = Color.FromArgb(252, 232, 230) };
         btnDelete.Click += (_, _) => DeleteSelectedEntry();
 
-        var btnExportJson = new Button { Text = "Експорт JSON", Location = new Point(370, 12), Width = 115, Height = 30 };
-        btnExportJson.Click += (_, _) => RunExport(_exporters[0]);
-
-        var btnExportXml = new Button { Text = "Експорт XML", Location = new Point(492, 12), Width = 115, Height = 30 };
-        btnExportXml.Click += (_, _) => RunExport(_exporters[1]);
-
-        var btnTestAes = new Button { Text = "AES-256-GCM Тест", Location = new Point(615, 12), Width = 140, Height = 30, BackColor = Color.FromArgb(232, 240, 254) };
+        var btnTestAes = new Button { Text = "AES-256-GCM РўРµСЃС‚", Location = new Point(318, 42), Width = 135, Height = 32 };
         btnTestAes.Click += (_, _) => TestEncryptSelected();
 
-        _chkRevealSecrets = new CheckBox { Text = "Показувати секрети", Location = new Point(780, 16), AutoSize = true };
-        _chkRevealSecrets.CheckedChanged += (_, _) => { _revealSecrets = _chkRevealSecrets.Checked; RefreshGrid(); };
-
-        pnlTop.Controls.Add(new Label { Text = "Пошук:", Location = new Point(12, 53), AutoSize = true });
-        _txtSearch = new TextBox { Location = new Point(68, 50), Width = 210 };
+        pnlTop.Controls.Add(new Label { Text = "РџРѕС€СѓРє:", Location = new Point(465, 49), AutoSize = true });
+        _txtSearch = new TextBox { Location = new Point(518, 46), Width = 145 };
         _txtSearch.TextChanged += (_, _) => RefreshGrid();
 
-        pnlTop.Controls.Add(new Label { Text = "Категорія:", Location = new Point(290, 53), AutoSize = true });
-        _cmbCategoryFilter = new ComboBox { Location = new Point(365, 50), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
-        _cmbCategoryFilter.Items.AddRange(["Усі категорії", "Пароль", "Ліцензія", "Нотатка"]);
+        _cmbCategoryFilter = new ComboBox { Location = new Point(670, 46), Width = 130, DropDownStyle = ComboBoxStyle.DropDownList };
+        _cmbCategoryFilter.Items.AddRange(["РЈСЃС– РєР°С‚РµРіРѕСЂС–С—", "РџР°СЂРѕР»СЊ", "Р›С–С†РµРЅР·С–СЏ", "РќРѕС‚Р°С‚РєР°"]);
         _cmbCategoryFilter.SelectedIndex = 0;
         _cmbCategoryFilter.SelectedIndexChanged += (_, _) => RefreshGrid();
 
-        pnlTop.Controls.Add(new Label { Text = "Сортування:", Location = new Point(530, 53), AutoSize = true });
-        _cmbSortField = new ComboBox { Location = new Point(615, 50), Width = 190, DropDownStyle = ComboBoxStyle.DropDownList };
-        _cmbSortField.Items.AddRange(["За назвою (А -> Я)", "За назвою (Я -> А)", "За категорією", "За датою створення"]);
-        _cmbSortField.SelectedIndex = 0;
-        _cmbSortField.SelectedIndexChanged += (_, _) => ApplySorting();
+        _chkRevealSecrets = new CheckBox { Text = "РџРѕРєР°Р·СѓРІР°С‚Рё СЃРµРєСЂРµС‚Рё", Location = new Point(645, 11), AutoSize = true };
+        _chkRevealSecrets.CheckedChanged += (_, _) => { _revealSecrets = _chkRevealSecrets.Checked; RefreshGrid(); };
 
-        _lblStats = new Label { Text = "Записів: 0", Location = new Point(825, 53), AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+        pnlTop.Controls.AddRange([_lblCurrentFolder, btnAdd, btnDelete, btnTestAes, _txtSearch, _cmbCategoryFilter, _chkRevealSecrets]);
 
-        pnlTop.Controls.AddRange([btnAdd, btnEdit, btnDelete, btnExportJson, btnExportXml, btnTestAes, _chkRevealSecrets, _txtSearch, _cmbCategoryFilter, _cmbSortField, _lblStats]);
-
-        // Таблиця записів
+        // РўР°Р±Р»РёС†СЏ РµР»РµРјРµРЅС‚С–РІ РѕР±СЂР°РЅРѕС— РіСЂСѓРїРё
         _gridEntries = new DataGridView
         {
-            Location = new Point(15, 130),
-            Size = new Size(1005, 355),
+            Location = new Point(315, 135),
+            Size = new Size(815, 360),
             ReadOnly = true,
             AllowUserToAddRows = false,
             SelectionMode = DataGridViewSelectionMode.FullRowSelect,
@@ -139,198 +170,213 @@ public partial class MainForm : Form
             BackgroundColor = Color.White
         };
 
-        _gridEntries.Columns.Add("Category", "Категорія");
-        _gridEntries.Columns.Add("Title", "Назва запису");
-        _gridEntries.Columns.Add("Expiration", "Строк дії (IExpirable)");
-        _gridEntries.Columns.Add("PolymorphicView", "Віртуальний вивід Show()");
+        _gridEntries.Columns.Add("Category", "РљР°С‚РµРіРѕСЂС–СЏ");
+        _gridEntries.Columns.Add("Title", "РќР°Р·РІР° Р·Р°РїРёСЃСѓ");
+        _gridEntries.Columns.Add("Expiration", "РЎС‚СЂРѕРє РґС–С—");
+        _gridEntries.Columns.Add("PolymorphicView", "Р’С–СЂС‚СѓР°Р»СЊРЅРёР№ РІРёРІС–Рґ Show()");
 
-        _gridEntries.Columns["Category"]!.FillWeight = 12;
+        _gridEntries.Columns["Category"]!.FillWeight = 13;
         _gridEntries.Columns["Title"]!.FillWeight = 22;
-        _gridEntries.Columns["Expiration"]!.FillWeight = 18;
-        _gridEntries.Columns["PolymorphicView"]!.FillWeight = 48;
+        _gridEntries.Columns["Expiration"]!.FillWeight = 20;
+        _gridEntries.Columns["PolymorphicView"]!.FillWeight = 45;
 
-        var grpLog = new GroupBox { Text = "Журнал операцій, шифрування та серіалізації", Location = new Point(15, 495), Size = new Size(1005, 150) };
-        _lstLifecycleLog = new ListBox { Location = new Point(12, 22), Size = new Size(980, 118), Font = new Font("Consolas", 9f) };
+        // Р–СѓСЂРЅР°Р»
+        var grpLog = new GroupBox { Text = "Р–СѓСЂРЅР°Р» РѕРїРµСЂР°С†С–Р№ С–С”СЂР°СЂС…С–С— С‚Р° С–С‚РµСЂР°С‚РѕСЂС–РІ", Location = new Point(15, 505), Size = new Size(1115, 160) };
+        _lstLifecycleLog = new ListBox { Location = new Point(12, 22), Size = new Size(1090, 128), Font = new Font("Consolas", 9f) };
         grpLog.Controls.Add(_lstLifecycleLog);
 
-        Controls.AddRange([menuStrip, pnlTop, _gridEntries, grpLog]);
+        Controls.AddRange([menuStrip, grpTree, pnlTop, _gridEntries, grpLog]);
+    }
+
+    private void RebuildFolderTree()
+    {
+        _treeFolders.Nodes.Clear();
+        TreeNode rootNode = BuildTreeNode(_rootVault);
+        _treeFolders.Nodes.Add(rootNode);
+        _treeFolders.ExpandAll();
+    }
+
+    private static TreeNode BuildTreeNode(VaultFolder folder)
+    {
+        var node = new TreeNode($"рџ“Ѓ {folder.Title} ({folder.GetTotalItemsCount()})") { Tag = folder };
+        foreach (var subFolder in folder.Children.OfType<VaultFolder>())
+        {
+            node.Nodes.Add(BuildTreeNode(subFolder));
+        }
+        return node;
+    }
+
+    private void CreateSubFolder()
+    {
+        string folderName = Microsoft.VisualBasic.Interaction.InputBox(
+            $"Р’РІРµРґС–С‚СЊ РЅР°Р·РІСѓ РЅРѕРІРѕС— РїС–РґРїР°РїРєРё РІСЃРµСЂРµРґРёРЅС– '{_selectedFolder.Title}':",
+            "РќРѕРІР° РіСЂСѓРїР° (VaultFolder)",
+            "РќРѕРІРёР№ РїСЂРѕС”РєС‚");
+
+        if (string.IsNullOrWhiteSpace(folderName)) return;
+
+        var newFolder = new VaultFolder(folderName, "РљРѕСЂРёСЃС‚СѓРІР°С‡", "РљРѕСЂРёСЃС‚СѓРІР°С†СЊРєР° РіСЂСѓРїР°");
+        _selectedFolder.Insert(newFolder);
+        RebuildFolderTree();
+    }
+
+    /// <summary>
+    /// Р”РµРјРѕРЅСЃС‚СЂР°С†С–СЏ РІР»Р°СЃРЅРѕРіРѕ РјРµС‚РѕРґСѓ-С–С‚РµСЂР°С‚РѕСЂР° VaultFolder.ForEach(action, predicate).
+    /// </summary>
+    private void RunIteratorExpiredAudit()
+    {
+        var expiredReport = new List<string>();
+
+        // Р’РёРєР»РёРє РјРµС‚РѕРґСѓ-С–С‚РµСЂР°С‚РѕСЂР° Р· РїСЂРµРґРёРєР°С‚РѕРј С„С–Р»СЊС‚СЂР°С†С–С— РїРѕ РІСЃСЊРѕРјСѓ РїС–РґРґРµСЂРµРІСѓ РѕР±СЂР°РЅРѕС— РїР°РїРєРё
+        _selectedFolder.ForEach(
+            action: node => expiredReport.Add($"вЂў [{node.GetCategory()}] {node.Title}"),
+            filter: node => node is IExpirable exp && exp.IsExpired()
+        );
+
+        LifecycleLogger.Log($"[Iterator ForEach] РђСѓРґРёС‚ РїСЂРѕСЃС‚СЂРѕС‡РµРЅРёС… Сѓ РіСЂСѓРїС– '{_selectedFolder.Title}': Р·РЅР°Р№РґРµРЅРѕ {expiredReport.Count}.");
+
+        string msg = expiredReport.Count == 0
+            ? $"РЈ РіСЂСѓРїС– '{_selectedFolder.Title}' (С‚Р° С—С— РїС–РґРіСЂСѓРїР°С…) РїСЂРѕСЃС‚СЂРѕС‡РµРЅРёС… Р·Р°РїРёСЃС–РІ РЅРµРјР°С”."
+            : $"Р†С‚РµСЂР°С‚РѕСЂ РІРёСЏРІРёРІ РїСЂРѕСЃС‚СЂРѕС‡РµРЅС– Р·Р°РїРёСЃРё РІ '{_selectedFolder.Title}':\n\n" + string.Join("\n", expiredReport);
+
+        MessageBox.Show(msg, "Р РµР·СѓР»СЊС‚Р°С‚ РјРµС‚РѕРґСѓ-С–С‚РµСЂР°С‚РѕСЂР° ForEach");
+    }
+
+    private void RunIteratorWeakPasswordsAudit()
+    {
+        var weakPasswords = new List<string>();
+
+        _selectedFolder.ForEach(
+            action: node =>
+            {
+                if (node is PasswordEntry pwd)
+                    weakPasswords.Add($"вЂў {pwd.Title} (Р›РѕРіС–РЅ: {pwd.Username}) вЂ” РЅР°РґС–Р№РЅС–СЃС‚СЊ {pwd.StrengthScore}/100");
+            },
+            filter: node => node is PasswordEntry pwd && pwd.StrengthScore < 75
+        );
+
+        string msg = weakPasswords.Count == 0
+            ? $"РЈ РіСЂСѓРїС– '{_selectedFolder.Title}' СѓСЃС– РїР°СЂРѕР»С– РјР°СЋС‚СЊ РІРёСЃРѕРєСѓ РЅР°РґС–Р№РЅС–СЃС‚СЊ (>= 75)."
+            : $"РЎР»Р°Р±РєС– РїР°СЂРѕР»С– РІ РіСЂСѓРїС– '{_selectedFolder.Title}':\n\n" + string.Join("\n", weakPasswords);
+
+        MessageBox.Show(msg, "Р†С‚РµСЂР°С‚РѕСЂ: Р°СѓРґРёС‚ РЅР°РґС–Р№РЅРѕСЃС‚С– РїР°СЂРѕР»С–РІ");
+    }
+
+    private void RunStandardForeachDemo()
+    {
+        // Р”РµРјРѕРЅСЃС‚СЂР°С†С–СЏ СЂРµР°Р»С–Р·Р°С†С–С— IEnumerable<VaultNode> С‡РµСЂРµР· СЃС‚Р°РЅРґР°СЂС‚РЅРёР№ С†РёРєР» foreach
+        var allNodes = new List<string>();
+        foreach (VaultNode node in _selectedFolder)
+        {
+            allNodes.Add($"[{node.GetCategory()}] {node.Title}");
+        }
+
+        MessageBox.Show(
+            $"РћР±С…С–Рґ РіСЂСѓРїРё '{_selectedFolder.Title}' С‡РµСЂРµР· IEnumerable<VaultNode> (СѓСЃСЊРѕРіРѕ РІСѓР·Р»С–РІ: {allNodes.Count}):\n\n" +
+            string.Join("\n", allNodes),
+            "РЎС‚Р°РЅРґР°СЂС‚РЅРёР№ С–С‚РµСЂР°С‚РѕСЂ foreach");
+    }
+
+    private void AddNewEntryToFolder()
+    {
+        using var dialog = new EntryEditorForm();
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ResultItem != null)
+        {
+            if (dialog.ResultItem is IValidatable validatable && !validatable.Validate(out string error))
+            {
+                MessageBox.Show(error, "РџРѕРјРёР»РєР° РІР°Р»С–РґР°С†С–С—", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            _selectedFolder.Insert(dialog.ResultItem);
+            RebuildFolderTree();
+            RefreshGrid();
+        }
+    }
+
+    private void DeleteSelectedEntry()
+    {
+        if (_gridEntries.SelectedRows.Count == 0) return;
+        if (_gridEntries.SelectedRows[0].Tag is not VaultItem selected) return;
+
+        _selectedFolder.Remove(selected);
+        RebuildFolderTree();
+        RefreshGrid();
     }
 
     private void RunExport(IDataExporter exporter)
     {
         using var sfd = new SaveFileDialog
         {
-            Filter = $"{exporter.FormatName} файли (*.{exporter.FileExtension})|*.{exporter.FileExtension}",
-            FileName = $"vault_export.{exporter.FileExtension}"
+            Filter = $"{exporter.FormatName} С„Р°Р№Р»Рё (*.{exporter.FileExtension})|*.{exporter.FileExtension}",
+            FileName = $"{_selectedFolder.Title}_export.{exporter.FileExtension}"
         };
-
         if (sfd.ShowDialog(this) != DialogResult.OK) return;
 
-        string serialized = exporter.Export(_vault.GetAll());
-        File.WriteAllText(sfd.FileName, serialized, Encoding.UTF8);
-        LifecycleLogger.Log($"[IDataExporter:{exporter.FormatName}] Експортовано {_vault.Count} записів у '{Path.GetFileName(sfd.FileName)}'.");
-        MessageBox.Show($"Успішно експортовано у формат {exporter.FormatName}!", "Експорт завершено");
+        var itemsToExport = _selectedFolder.GetAllItemsRecursive();
+        File.WriteAllText(sfd.FileName, exporter.Export(itemsToExport), Encoding.UTF8);
+        LifecycleLogger.Log($"[Export {exporter.FormatName}] Р•РєСЃРїРѕСЂС‚РѕРІР°РЅРѕ {itemsToExport.Count} Р·Р°РїРёСЃС–РІ Р· РіСЂСѓРїРё '{_selectedFolder.Title}'.");
     }
 
     private void RunImport(IDataExporter exporter)
     {
         using var ofd = new OpenFileDialog
         {
-            Filter = $"{exporter.FormatName} файли (*.{exporter.FileExtension})|*.{exporter.FileExtension}"
+            Filter = $"{exporter.FormatName} С„Р°Р№Р»Рё (*.{exporter.FileExtension})|*.{exporter.FileExtension}"
         };
-
         if (ofd.ShowDialog(this) != DialogResult.OK) return;
 
-        try
-        {
-            string raw = File.ReadAllText(ofd.FileName, Encoding.UTF8);
-            var imported = exporter.Import(raw);
-            int added = 0;
+        var imported = exporter.Import(File.ReadAllText(ofd.FileName, Encoding.UTF8)).ToList();
+        foreach (var item in imported)
+            _selectedFolder.Insert(item);
 
-            foreach (var item in imported)
-            {
-                try
-                {
-                    _vault += item;
-                    added++;
-                }
-                catch { /* Пропускаємо дублікати при імпорті */ }
-            }
-
-            RefreshGrid();
-            LifecycleLogger.Log($"[IDataExporter:{exporter.FormatName}] Імпортовано нових записів: {added}.");
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"Помилка імпорту {exporter.FormatName}: {ex.Message}", "Помилка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        RebuildFolderTree();
+        RefreshGrid();
+        LifecycleLogger.Log($"[Import {exporter.FormatName}] Р†РјРїРѕСЂС‚РѕРІР°РЅРѕ {imported.Count} Р·Р°РїРёСЃС–РІ Сѓ РіСЂСѓРїСѓ '{_selectedFolder.Title}'.");
     }
 
     private void TestEncryptSelected()
     {
-        if (GetSelectedItem() is not VaultItem selected)
-        {
-            MessageBox.Show("Оберіть запис у таблиці для тестування шифрування.", "Підказка");
-            return;
-        }
+        if (_gridEntries.SelectedRows.Count == 0 || _gridEntries.SelectedRows[0].Tag is not VaultItem selected) return;
 
-        byte[] salt = RandomNumberGenerator.GetBytes(16);
-        using var key = new SecureKey("MasterPassword2026!", salt);
+        using var key = new SecureKey("MasterPassword2026!", RandomNumberGenerator.GetBytes(16));
+        byte[] cipher = _cryptoProvider.Encrypt(Encoding.UTF8.GetBytes(selected.Show(true)), key);
+        string decrypted = Encoding.UTF8.GetString(_cryptoProvider.Decrypt(cipher, key));
 
-        byte[] plainBytes = Encoding.UTF8.GetBytes(selected.Show(revealSecret: true));
-        byte[] cipherBytes = _cryptoProvider.Encrypt(plainBytes, key);
-        byte[] decryptedBytes = _cryptoProvider.Decrypt(cipherBytes, key);
-        string restored = Encoding.UTF8.GetString(decryptedBytes);
-
-        LifecycleLogger.Log($"[{_cryptoProvider.AlgorithmName}] Зашифровано '{selected.Title}' ({cipherBytes.Length} байт) та успішно розшифровано.");
-        MessageBox.Show(
-            $"Алгоритм: {_cryptoProvider.AlgorithmName}\n\n" +
-            $"Base64 шифротекст (фрагмент):\n{Convert.ToBase64String(cipherBytes)[..Math.Min(64, Convert.ToBase64String(cipherBytes).Length)]}...\n\n" +
-            $"Розшифрований текст:\n{restored}",
-            "Zero-Knowledge Шифрування");
+        MessageBox.Show($"Р—Р°С€РёС„СЂРѕРІР°РЅРѕ ({cipher.Length} Р±Р°Р№С‚) С‚Р° СЂРѕР·С€РёС„СЂРѕРІР°РЅРѕ:\n{decrypted}", _cryptoProvider.AlgorithmName);
     }
-
-    private void ShowExpiredWarning()
-    {
-        var expired = _vault.GetExpiredItems().ToList();
-        if (expired.Count == 0)
-        {
-            MessageBox.Show("Прострочених паролів або ліцензій не виявлено.", "Перевірка IExpirable");
-            return;
-        }
-
-        string list = string.Join("\n", expired.Select(x => $"• [{x.GetCategory()}] {x.Title}"));
-        MessageBox.Show($"Увага! Виявлено прострочені записи ({expired.Count}):\n\n{list}", "Попередження IExpirable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-    }
-
-    private void AddNewEntry()
-    {
-        using var dialog = new EntryEditorForm();
-        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ResultItem != null)
-        {
-            try
-            {
-                _vault += dialog.ResultItem;
-                RefreshGrid();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Помилка валідації (IValidatable)", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
-    }
-
-    private void EditSelectedEntry()
-    {
-        if (GetSelectedItem() is not VaultItem selected) return;
-        int actualIndex = _vault.GetAll().ToList().IndexOf(selected);
-        using var dialog = new EntryEditorForm(selected);
-        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ResultItem != null)
-        {
-            try
-            {
-                _vault.ReplaceAt(actualIndex, dialog.ResultItem);
-                RefreshGrid();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Помилка валідації", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
-    }
-
-    private void DeleteSelectedEntry()
-    {
-        if (GetSelectedItem() is not VaultItem selected) return;
-        _vault -= selected;
-        RefreshGrid();
-    }
-
-    private void ApplySorting()
-    {
-        switch (_cmbSortField.SelectedIndex)
-        {
-            case 0: _vault.SortByTitle(true); break;
-            case 1: _vault.SortByTitle(false); break;
-            case 2: _vault.SortByCategory(); break;
-            case 3: _vault.SortByCreatedDate(true); break;
-        }
-        RefreshGrid();
-    }
-
-    private VaultItem? GetSelectedItem() =>
-        _gridEntries.SelectedRows.Count > 0 ? _gridEntries.SelectedRows[0].Tag as VaultItem : null;
 
     private void RefreshGrid()
     {
+        _lblCurrentFolder.Text = $"Р“СЂСѓРїР°: {_selectedFolder.Title} | Р’Р»Р°СЃРЅРёРє: {_selectedFolder.Owner} | РЈСЃСЊРѕРіРѕ Р·Р°РїРёСЃС–РІ: {_selectedFolder.GetTotalItemsCount()}";
         _gridEntries.Rows.Clear();
-        var filtered = _vault.Search(_txtSearch.Text, _cmbCategoryFilter.SelectedItem?.ToString()).ToList();
 
-        foreach (VaultItem item in filtered)
+        IEnumerable<VaultItem> items = _selectedFolder.GetAllItemsRecursive();
+
+        string cat = _cmbCategoryFilter.SelectedItem?.ToString() ?? "РЈСЃС– РєР°С‚РµРіРѕСЂС–С—";
+        if (cat != "РЈСЃС– РєР°С‚РµРіРѕСЂС–С—")
+            items = items.Where(x => x.GetCategory() == cat);
+
+        if (!string.IsNullOrWhiteSpace(_txtSearch.Text))
         {
-            string expText = "Безстроково";
-            bool isExpired = false;
+            string q = _txtSearch.Text.Trim();
+            items = items.Where(x => x.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || x.GetPrimaryTarget().Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
 
+        foreach (var item in items)
+        {
+            string expText = "Р‘РµР·СЃС‚СЂРѕРєРѕРІРѕ";
+            bool isExpired = false;
             if (item is IExpirable exp && exp.ExpiresAt.HasValue)
             {
                 isExpired = exp.IsExpired();
-                expText = isExpired
-                    ? $"ПРОСТРОЧЕНО ({exp.ExpiresAt:dd.MM.yyyy})"
-                    : $"До {exp.ExpiresAt:dd.MM.yyyy} ({exp.GetDaysRemaining()} дн.)";
+                expText = isExpired ? $"РџР РћРЎРўР РћР§Р•РќРћ ({exp.ExpiresAt:dd.MM.yyyy})" : $"Р”Рѕ {exp.ExpiresAt:dd.MM.yyyy}";
             }
 
-            int rowIdx = _gridEntries.Rows.Add(
-                item.GetCategory(),
-                item.Title,
-                expText,
-                item.Show(_revealSecrets));
-
-            _gridEntries.Rows[rowIdx].Tag = item;
-
+            int idx = _gridEntries.Rows.Add(item.GetCategory(), item.Title, expText, item.Show(_revealSecrets));
+            _gridEntries.Rows[idx].Tag = item;
             if (isExpired)
-                _gridEntries.Rows[rowIdx].DefaultCellStyle.BackColor = Color.FromArgb(255, 235, 238);
+                _gridEntries.Rows[idx].DefaultCellStyle.BackColor = Color.FromArgb(255, 235, 238);
         }
-
-        _lblStats.Text = $"Показано: {filtered.Count} з {_vault.Count}";
     }
 }
