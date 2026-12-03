@@ -6,7 +6,7 @@ namespace ZeroKnowledgeVault.UI;
 
 public partial class MainForm : Form
 {
-    private readonly VaultContainer _vault = new();
+    private  VaultContainer _vault = new();
     private bool _revealSecrets;
 
     private DataGridView _gridEntries = null!;
