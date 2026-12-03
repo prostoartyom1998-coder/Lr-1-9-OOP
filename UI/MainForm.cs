@@ -1,6 +1,4 @@
-using System.Security.Cryptography;
 using ZeroKnowledgeVault.Application;
-using ZeroKnowledgeVault.Crypto;
 using ZeroKnowledgeVault.Domain;
 using ZeroKnowledgeVault.Storage;
 
@@ -8,19 +6,16 @@ namespace ZeroKnowledgeVault.UI;
 
 public partial class MainForm : Form
 {
-    private VaultContainer _vault = new();
-    private SecureKey? _activeKey;
-    private Func<VaultItem, string> _activeViewFormatter;
+    private readonly VaultContainer _vault = new();
+    private bool _revealSecrets;
 
-    private TextBox _txtTitle = null!;
-    private TextBox _txtUsername = null!;
-    private TextBox _txtSecret = null!;
-    private TextBox _txtSearchTitle = null!;
-    private TextBox _txtMasterPass = null!;
-    private ListBox _lstVaultItems = null!;
+    private DataGridView _gridEntries = null!;
+    private TextBox _txtSearch = null!;
+    private ComboBox _cmbCategoryFilter = null!;
+    private ComboBox _cmbSortField = null!;
+    private CheckBox _chkRevealSecrets = null!;
     private ListBox _lstLifecycleLog = null!;
-    private CheckBox _chkShowSecret = null!;
-    private Label _lblVaultStatus = null!;
+    private Label _lblStats = null!;
 
     public MainForm()
     {
@@ -34,178 +29,208 @@ public partial class MainForm : Form
                 _lstLifecycleLog.Items.Insert(0, msg);
         };
 
-        _activeViewFormatter = item => item.GetMaskedView();
-        SeedInitialData();
+        SeedPolymorphicData();
     }
 
-    private void SeedInitialData()
+    private void SeedPolymorphicData()
     {
-        // Демонстрація роботи перевантаженого оператора +=
-        _vault += new VaultItem("GitHub Enterprise", "architect@company.ua", "Tr0ub4dor&3_2026");
-        _vault += new VaultItem("AWS Root Console", "ops@company.ua", "Aws#9912_Secure!");
-        RefreshVaultList();
+        // Поліморфне наповнення контейнера об'єктами різних похідних класів
+        _vault += new PasswordEntry("GitHub Enterprise", "architect@company.ua", "Tr0ub4dor&3_2026", "https://github.com");
+        _vault += new LicenseKeyEntry("JetBrains Rider 2026", "JetBrains All Products", "JB26-9981-XKLP-4410", 3);
+        _vault += new SecureNoteEntry("AWS Root Recovery Codes", "8812-4410, 9921-0032, 7741-5519", "#aws #critical", true);
+        _vault += new PasswordEntry("Портал Дія.Бізнес", "fop_ivanenko", "Diia#Secure2026!", "https://business.diia.gov.ua");
+
+        RefreshGrid();
     }
 
     private void InitializeUI()
     {
-        Text = "Zero-Knowledge Password Vault — Лабораторна №2 (АТД та Перевантаження операцій)";
-        Size = new Size(920, 680);
+        Text = "Zero-Knowledge Password Vault — Лабораторна №3 (Успадкування та Поліморфізм)";
+        Size = new Size(1020, 680);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9.5f);
 
-        // 1. Блок майстер-ключа
-        var grpKey = new GroupBox { Text = "1. Криптографічний ключ (SecureKey)", Location = new Point(15, 10), Size = new Size(875, 70) };
-        grpKey.Controls.Add(new Label { Text = "Майстер-пароль:", Location = new Point(15, 28), AutoSize = true });
-        _txtMasterPass = new TextBox { Text = "MySuperSecretMaster2026!", Location = new Point(135, 25), Width = 240, UseSystemPasswordChar = true };
+        // Головне меню (вимога варіанту C# з методички)
+        var menuStrip = new MenuStrip();
+        var menuVault = new ToolStripMenuItem("Сховище");
+        menuVault.DropDownItems.Add("Додати новий запис...", null, (_, _) => AddNewEntry());
+        menuVault.DropDownItems.Add("Редагувати обраний...", null, (_, _) => EditSelectedEntry());
+        menuVault.DropDownItems.Add("Клонувати обраний (поліморфний Clone)", null, (_, _) => CloneSelectedEntry());
+        menuVault.DropDownItems.Add("Видалити обраний", null, (_, _) => DeleteSelectedEntry());
+        menuVault.DropDownItems.Add(new ToolStripSeparator());
+        menuVault.DropDownItems.Add("Статичний реєстр об'єктів (VaultItem.GetRegistryReport)", null, (_, _) =>
+            MessageBox.Show(VaultItem.GetRegistryReport(), "Статичні компоненти базового класу"));
 
-        var btnCreateKey = new Button { Text = "Активувати ключ", Location = new Point(390, 23), Width = 140, Height = 28 };
-        btnCreateKey.Click += (_, _) =>
+        menuStrip.Items.Add(menuVault);
+        MainMenuStrip = menuStrip;
+
+        // Панель керування (пошук, фільтрація, сортування, CRUD)
+        var pnlTop = new Panel { Location = new Point(15, 35), Size = new Size(975, 85), BorderStyle = BorderStyle.FixedSingle };
+
+        var btnAdd = new Button { Text = "+ Додати запис", Location = new Point(12, 12), Width = 130, Height = 30, BackColor = Color.FromArgb(230, 244, 234) };
+        btnAdd.Click += (_, _) => AddNewEntry();
+
+        var btnEdit = new Button { Text = "Редагувати", Location = new Point(150, 12), Width = 110, Height = 30 };
+        btnEdit.Click += (_, _) => EditSelectedEntry();
+
+        var btnDelete = new Button { Text = "Видалити", Location = new Point(268, 12), Width = 100, Height = 30, BackColor = Color.FromArgb(252, 232, 230) };
+        btnDelete.Click += (_, _) => DeleteSelectedEntry();
+
+        var btnShowPolymorphic = new Button { Text = "Віртуальний Show()", Location = new Point(378, 12), Width = 155, Height = 30 };
+        btnShowPolymorphic.Click += (_, _) =>
         {
-            _activeKey?.Dispose();
-            _activeKey = new SecureKey(_txtMasterPass.Text, RandomNumberGenerator.GetBytes(16));
+            if (GetSelectedItem() is VaultItem item)
+                MessageBox.Show(item.Show(_revealSecrets), $"Поліморфний виклик {item.GetType().Name}.Show()");
         };
 
-        var btnDisposeKey = new Button { Text = "Знищити ключ (Dispose)", Location = new Point(540, 23), Width = 175, Height = 28 };
-        btnDisposeKey.Click += (_, _) => _activeKey?.Dispose();
-
-        grpKey.Controls.AddRange([_txtMasterPass, btnCreateKey, btnDisposeKey]);
-
-        // 2. Блок операцій над АТД VaultContainer
-        var grpOperations = new GroupBox { Text = "2. Операції над АТД VaultContainer (+=, -=, ==, <, >, індексатор [])", Location = new Point(15, 90), Size = new Size(875, 130) };
-
-        grpOperations.Controls.Add(new Label { Text = "Назва:", Location = new Point(15, 30), AutoSize = true });
-        _txtTitle = new TextBox { Text = "Azure Portal", Location = new Point(70, 27), Width = 175 };
-
-        grpOperations.Controls.Add(new Label { Text = "Логін:", Location = new Point(260, 30), AutoSize = true });
-        _txtUsername = new TextBox { Text = "admin@company.ua", Location = new Point(310, 27), Width = 185 };
-
-        grpOperations.Controls.Add(new Label { Text = "Секрет:", Location = new Point(510, 30), AutoSize = true });
-        _txtSecret = new TextBox { Text = "AzPass$2026", Location = new Point(570, 27), Width = 150 };
-
-        var btnAddOp = new Button { Text = "Додати (vault += item)", Location = new Point(730, 25), Width = 130, Height = 30, BackColor = Color.FromArgb(230, 244, 234) };
-        btnAddOp.Click += BtnAddOp_Click;
-
-        var btnRemoveOp = new Button { Text = "Видалити обраний (vault -= item)", Location = new Point(15, 75), Width = 215, Height = 30, BackColor = Color.FromArgb(252, 232, 230) };
-        btnRemoveOp.Click += BtnRemoveOp_Click;
-
-        var btnCompareOp = new Button { Text = "Порівняти 1-й і 2-й (< та >)", Location = new Point(240, 75), Width = 200, Height = 30 };
-        btnCompareOp.Click += BtnCompareOp_Click;
-
-        grpOperations.Controls.Add(new Label { Text = "Пошук [title]:", Location = new Point(455, 81), AutoSize = true });
-        _txtSearchTitle = new TextBox { Text = "GitHub Enterprise", Location = new Point(545, 78), Width = 175 };
-
-        var btnIndexerSearch = new Button { Text = "Знайти vault[title]", Location = new Point(730, 75), Width = 130, Height = 30 };
-        btnIndexerSearch.Click += BtnIndexerSearch_Click;
-
-        grpOperations.Controls.AddRange([_txtTitle, _txtUsername, _txtSecret, btnAddOp, btnRemoveOp, btnCompareOp, _txtSearchTitle, btnIndexerSearch]);
-
-        // 3. Вміст контейнера
-        var grpVault = new GroupBox { Text = "3. Вміст сховища (VaultContainer)", Location = new Point(15, 230), Size = new Size(875, 200) };
-        _lblVaultStatus = new Label { Text = "Статус: порожньо", Location = new Point(15, 25), AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
-
-        _chkShowSecret = new CheckBox { Text = "Делегат: показати відкриті секрети", Location = new Point(620, 23), AutoSize = true };
-        _chkShowSecret.CheckedChanged += (_, _) =>
+        _chkRevealSecrets = new CheckBox { Text = "Показувати секрети в таблиці", Location = new Point(745, 16), AutoSize = true };
+        _chkRevealSecrets.CheckedChanged += (_, _) =>
         {
-            _activeViewFormatter = _chkShowSecret.Checked ? x => x.GetDetailedView() : x => x.GetMaskedView();
-            RefreshVaultList();
+            _revealSecrets = _chkRevealSecrets.Checked;
+            RefreshGrid();
         };
 
-        _lstVaultItems = new ListBox { Location = new Point(15, 52), Size = new Size(845, 135), Font = new Font("Consolas", 9.5f) };
-        grpVault.Controls.AddRange([_lblVaultStatus, _chkShowSecret, _lstVaultItems]);
+        // Другий рядок панелі: Пошук та сортування
+        pnlTop.Controls.Add(new Label { Text = "Пошук:", Location = new Point(12, 53), AutoSize = true });
+        _txtSearch = new TextBox { Location = new Point(68, 50), Width = 200 };
+        _txtSearch.TextChanged += (_, _) => RefreshGrid();
 
-        // 4. Журнал
-        var grpLog = new GroupBox { Text = "4. Журнал операцій та життєвого циклу", Location = new Point(15, 440), Size = new Size(875, 185) };
-        _lstLifecycleLog = new ListBox { Location = new Point(15, 25), Size = new Size(845, 148), Font = new Font("Consolas", 9f) };
+        pnlTop.Controls.Add(new Label { Text = "Категорія:", Location = new Point(280, 53), AutoSize = true });
+        _cmbCategoryFilter = new ComboBox { Location = new Point(355, 50), Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
+        _cmbCategoryFilter.Items.AddRange(["Усі категорії", "Пароль", "Ліцензія", "Нотатка"]);
+        _cmbCategoryFilter.SelectedIndex = 0;
+        _cmbCategoryFilter.SelectedIndexChanged += (_, _) => RefreshGrid();
+
+        pnlTop.Controls.Add(new Label { Text = "Сортування:", Location = new Point(520, 53), AutoSize = true });
+        _cmbSortField = new ComboBox { Location = new Point(605, 50), Width = 190, DropDownStyle = ComboBoxStyle.DropDownList };
+        _cmbSortField.Items.AddRange(["За назвою (А -> Я)", "За назвою (Я -> А)", "За категорією", "За датою створення"]);
+        _cmbSortField.SelectedIndex = 0;
+        _cmbSortField.SelectedIndexChanged += (_, _) => ApplySorting();
+
+        _lblStats = new Label { Text = "Записів: 0", Location = new Point(815, 53), AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+
+        pnlTop.Controls.AddRange([btnAdd, btnEdit, btnDelete, btnShowPolymorphic, _chkRevealSecrets, _txtSearch, _cmbCategoryFilter, _cmbSortField, _lblStats]);
+
+        // Таблиця записів
+        _gridEntries = new DataGridView
+        {
+            Location = new Point(15, 130),
+            Size = new Size(975, 340),
+            ReadOnly = true,
+            AllowUserToAddRows = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            MultiSelect = false,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+            RowHeadersVisible = false,
+            BackgroundColor = Color.White
+        };
+
+        _gridEntries.Columns.Add("Category", "Категорія");
+        _gridEntries.Columns.Add("Title", "Назва запису");
+        _gridEntries.Columns.Add("Target", "Деталі (Логін / Продукт / Теги)");
+        _gridEntries.Columns.Add("PolymorphicView", "Віртуальний вивід Show()");
+        _gridEntries.Columns.Add("Created", "Створено");
+
+        _gridEntries.Columns["Category"]!.FillWeight = 12;
+        _gridEntries.Columns["Title"]!.FillWeight = 20;
+        _gridEntries.Columns["Target"]!.FillWeight = 25;
+        _gridEntries.Columns["PolymorphicView"]!.FillWeight = 33;
+        _gridEntries.Columns["Created"]!.FillWeight = 10;
+
+        // Журнал подій
+        var grpLog = new GroupBox { Text = "Журнал поліморфних операцій та статичного реєстру", Location = new Point(15, 480), Size = new Size(975, 150) };
+        _lstLifecycleLog = new ListBox { Location = new Point(12, 22), Size = new Size(950, 118), Font = new Font("Consolas", 9f) };
         grpLog.Controls.Add(_lstLifecycleLog);
 
-        Controls.AddRange([grpKey, grpOperations, grpVault, grpLog]);
+        Controls.AddRange([menuStrip, pnlTop, _gridEntries, grpLog]);
     }
 
-    private void BtnAddOp_Click(object? sender, EventArgs e)
+    private void AddNewEntry()
     {
-        try
+        using var dialog = new EntryEditorForm();
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ResultItem != null)
         {
-            var newItem = new VaultItem(_txtTitle.Text, _txtUsername.Text, _txtSecret.Text);
-            // Використання перевантаженого оператора += (всередині перевіряє дублікати через ==)
-            _vault += newItem;
-            RefreshVaultList();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(ex.Message, "Результат перевантаженого оператора", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            try
+            {
+                _vault += dialog.ResultItem;
+                RefreshGrid();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Помилка додавання", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
     }
 
-    private void BtnRemoveOp_Click(object? sender, EventArgs e)
+    private void EditSelectedEntry()
     {
-        int idx = _lstVaultItems.SelectedIndex;
-        if (idx < 0)
+        if (GetSelectedItem() is not VaultItem selected)
         {
-            MessageBox.Show("Оберіть запис у списку сховища для видалення.", "Підказка");
+            MessageBox.Show("Оберіть запис у таблиці для редагування.", "Підказка");
             return;
         }
 
-        // Дістаємо об'єкт через перевантажений числовий індексатор vault[idx] і видаляємо через -=
-        VaultItem target = _vault[idx];
-        _vault -= target;
-        RefreshVaultList();
-    }
-
-    private void BtnCompareOp_Click(object? sender, EventArgs e)
-    {
-        if (_vault.Count < 2)
+        int actualIndex = _vault.GetAll().ToList().IndexOf(selected);
+        using var dialog = new EntryEditorForm(selected);
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.ResultItem != null)
         {
-            MessageBox.Show("Для порівняння потрібно щонайменше 2 записи у сховищі.", "Інформація");
-            return;
-        }
-
-        VaultItem first = _vault[0];
-        VaultItem second = _vault[1];
-
-        string comparison = first < second
-            ? $"'{first.Title}' створено РАНІШЕ (<) ніж '{second.Title}'."
-            : first > second
-                ? $"'{first.Title}' створено ПІЗНІШЕ (>) ніж '{second.Title}'."
-                : "Записи створені одночасно.";
-
-        MessageBox.Show(comparison, "Перевантаження операторів < та >", MessageBoxButtons.OK, MessageBoxIcon.Information);
-    }
-
-    private void BtnIndexerSearch_Click(object? sender, EventArgs e)
-    {
-        // Використання перевантаженого рядкового індексатора vault["назва"]
-        VaultItem? found = _vault[_txtSearchTitle.Text];
-        if (found is null)
-        {
-            MessageBox.Show($"Запис '{_txtSearchTitle.Text}' не знайдено через індексатор vault[string].", "Пошук");
-            return;
-        }
-
-        MessageBox.Show($"Знайдено через vault[\"{_txtSearchTitle.Text}\"]:\n{_activeViewFormatter(found)}", "Результат індексатора");
-    }
-
-    private void RefreshVaultList()
-    {
-        _lstVaultItems.Items.Clear();
-
-        // Використання перевантаженого унарного оператора !
-        if (!_vault)
-        {
-            _lblVaultStatus.Text = "Статус (!vault == true): Сховище порожнє (0 записів)";
-            return;
-        }
-
-        _lblVaultStatus.Text = $"Статус (!vault == false): Активних записів — {_vault.Count}";
-        for (int i = 0; i < _vault.Count; i++)
-        {
-            // Звернення через індексатор _vault[i]
-            _lstVaultItems.Items.Add($"[{i}] {_activeViewFormatter(_vault[i])}");
+            _vault.ReplaceAt(actualIndex, dialog.ResultItem);
+            RefreshGrid();
         }
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e)
+    private void CloneSelectedEntry()
     {
-        _activeKey?.Dispose();
-        base.OnFormClosing(e);
+        if (GetSelectedItem() is not VaultItem selected) return;
+        // Поліморфне клонування без перевірки конкретного типу через if/switch!
+        VaultItem copy = selected.Clone();
+        _vault += copy;
+        RefreshGrid();
+    }
+
+    private void DeleteSelectedEntry()
+    {
+        if (GetSelectedItem() is not VaultItem selected) return;
+        _vault -= selected;
+        RefreshGrid();
+    }
+
+    private void ApplySorting()
+    {
+        switch (_cmbSortField.SelectedIndex)
+        {
+            case 0: _vault.SortByTitle(ascending: true); break;
+            case 1: _vault.SortByTitle(ascending: false); break;
+            case 2: _vault.SortByCategory(); break;
+            case 3: _vault.SortByCreatedDate(ascending: true); break;
+        }
+        RefreshGrid();
+    }
+
+    private VaultItem? GetSelectedItem()
+    {
+        if (_gridEntries.SelectedRows.Count == 0) return null;
+        return _gridEntries.SelectedRows[0].Tag as VaultItem;
+    }
+
+    private void RefreshGrid()
+    {
+        _gridEntries.Rows.Clear();
+        var filtered = _vault.Search(_txtSearch.Text, _cmbCategoryFilter.SelectedItem?.ToString()).ToList();
+
+        foreach (VaultItem item in filtered)
+        {
+            // Поліморфний виклик віртуальних та абстрактних методів через посилання базового типу VaultItem
+            int rowIdx = _gridEntries.Rows.Add(
+                item.GetCategory(),
+                item.Title,
+                item.GetPrimaryTarget(),
+                item.Show(_revealSecrets),
+                item.CreatedAt.ToString("HH:mm:ss"));
+
+            _gridEntries.Rows[rowIdx].Tag = item;
+        }
+
+        _lblStats.Text = $"Показано: {filtered.Count} з {_vault.Count}";
     }
 }
