@@ -2,165 +2,205 @@ using System.Security.Cryptography;
 using ZeroKnowledgeVault.Application;
 using ZeroKnowledgeVault.Crypto;
 using ZeroKnowledgeVault.Domain;
+using ZeroKnowledgeVault.Storage;
 
 namespace ZeroKnowledgeVault.UI;
 
 public partial class MainForm : Form
 {
-    private VaultItem? _currentItem;
+    private VaultContainer _vault = new();
     private SecureKey? _activeKey;
-
-    // Делегат — ідіоматичний аналог покажчика на компонент-функцію з методички
     private Func<VaultItem, string> _activeViewFormatter;
 
     private TextBox _txtTitle = null!;
     private TextBox _txtUsername = null!;
     private TextBox _txtSecret = null!;
+    private TextBox _txtSearchTitle = null!;
     private TextBox _txtMasterPass = null!;
-    private Label _lblItemPreview = null!;
+    private ListBox _lstVaultItems = null!;
     private ListBox _lstLifecycleLog = null!;
     private CheckBox _chkShowSecret = null!;
+    private Label _lblVaultStatus = null!;
 
     public MainForm()
     {
         InitializeUI();
 
-        // Підписуємось на лог життєвого циклу об'єктів
         LifecycleLogger.OnLogAdded += msg =>
         {
             if (_lstLifecycleLog.InvokeRequired)
-                _lstLifecycleLog.Invoke(() => _lstLifecycleLog.Items.Add(msg));
+                _lstLifecycleLog.Invoke(() => _lstLifecycleLog.Items.Insert(0, msg));
             else
-                _lstLifecycleLog.Items.Add(msg);
+                _lstLifecycleLog.Items.Insert(0, msg);
         };
 
-        // За замовчуванням вказівник-делегат спрямований на маскований перегляд
         _activeViewFormatter = item => item.GetMaskedView();
+        SeedInitialData();
+    }
+
+    private void SeedInitialData()
+    {
+        // Демонстрація роботи перевантаженого оператора +=
+        _vault += new VaultItem("GitHub Enterprise", "architect@company.ua", "Tr0ub4dor&3_2026");
+        _vault += new VaultItem("AWS Root Console", "ops@company.ua", "Aws#9912_Secure!");
+        RefreshVaultList();
     }
 
     private void InitializeUI()
     {
-        Text = "Zero-Knowledge Password Vault — Лабораторна №1";
-        Size = new Size(880, 620);
+        Text = "Zero-Knowledge Password Vault — Лабораторна №2 (АТД та Перевантаження операцій)";
+        Size = new Size(920, 680);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9.5f);
 
-        var grpKey = new GroupBox { Text = "1. Криптографічний ключ (SecureKey + IDisposable)", Location = new Point(15, 15), Size = new Size(830, 85) };
-        var lblPass = new Label { Text = "Майстер-пароль:", Location = new Point(15, 35), AutoSize = true };
-        _txtMasterPass = new TextBox { Text = "MySuperSecretMaster2026!", Location = new Point(135, 32), Width = 220, UseSystemPasswordChar = true };
+        // 1. Блок майстер-ключа
+        var grpKey = new GroupBox { Text = "1. Криптографічний ключ (SecureKey)", Location = new Point(15, 10), Size = new Size(875, 70) };
+        grpKey.Controls.Add(new Label { Text = "Майстер-пароль:", Location = new Point(15, 28), AutoSize = true });
+        _txtMasterPass = new TextBox { Text = "MySuperSecretMaster2026!", Location = new Point(135, 25), Width = 240, UseSystemPasswordChar = true };
 
-        var btnCreateKey = new Button { Text = "Створити ключ", Location = new Point(370, 30), Width = 135, Height = 30 };
-        btnCreateKey.Click += BtnCreateKey_Click;
-
-        var btnDisposeKey = new Button { Text = "Знищити ключ (Dispose)", Location = new Point(515, 30), Width = 175, Height = 30 };
-        btnDisposeKey.Click += BtnDisposeKey_Click;
-
-        var btnForceGc = new Button { Text = "Викликати GC", Location = new Point(700, 30), Width = 115, Height = 30 };
-        btnForceGc.Click += (_, _) =>
+        var btnCreateKey = new Button { Text = "Активувати ключ", Location = new Point(390, 23), Width = 140, Height = 28 };
+        btnCreateKey.Click += (_, _) =>
         {
-            _activeKey = null; // Втрачаємо посилання без Dispose, щоб продемонструвати фіналізатор ~SecureKey()
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
+            _activeKey?.Dispose();
+            _activeKey = new SecureKey(_txtMasterPass.Text, RandomNumberGenerator.GetBytes(16));
         };
 
-        grpKey.Controls.AddRange([lblPass, _txtMasterPass, btnCreateKey, btnDisposeKey, btnForceGc]);
+        var btnDisposeKey = new Button { Text = "Знищити ключ (Dispose)", Location = new Point(540, 23), Width = 175, Height = 28 };
+        btnDisposeKey.Click += (_, _) => _activeKey?.Dispose();
 
-        var grpItem = new GroupBox { Text = "2. Запис сховища (VaultItem — 3 конструктори та Делегат перегляду)", Location = new Point(15, 110), Size = new Size(830, 195) };
+        grpKey.Controls.AddRange([_txtMasterPass, btnCreateKey, btnDisposeKey]);
 
-        grpItem.Controls.Add(new Label { Text = "Назва:", Location = new Point(15, 32), AutoSize = true });
-        _txtTitle = new TextBox { Text = "GitHub Enterprise", Location = new Point(90, 29), Width = 200 };
+        // 2. Блок операцій над АТД VaultContainer
+        var grpOperations = new GroupBox { Text = "2. Операції над АТД VaultContainer (+=, -=, ==, <, >, індексатор [])", Location = new Point(15, 90), Size = new Size(875, 130) };
 
-        grpItem.Controls.Add(new Label { Text = "Логін:", Location = new Point(310, 32), AutoSize = true });
-        _txtUsername = new TextBox { Text = "architect@company.ua", Location = new Point(365, 29), Width = 200 };
+        grpOperations.Controls.Add(new Label { Text = "Назва:", Location = new Point(15, 30), AutoSize = true });
+        _txtTitle = new TextBox { Text = "Azure Portal", Location = new Point(70, 27), Width = 175 };
 
-        grpItem.Controls.Add(new Label { Text = "Пароль:", Location = new Point(580, 32), AutoSize = true });
-        _txtSecret = new TextBox { Text = "Tr0ub4dor&3_2026", Location = new Point(645, 29), Width = 165 };
+        grpOperations.Controls.Add(new Label { Text = "Логін:", Location = new Point(260, 30), AutoSize = true });
+        _txtUsername = new TextBox { Text = "admin@company.ua", Location = new Point(310, 27), Width = 185 };
 
-        var btnDefaultCtor = new Button { Text = "Конструктор без параметрів", Location = new Point(15, 72), Width = 200, Height = 32 };
-        btnDefaultCtor.Click += (_, _) =>
-        {
-            _currentItem = new VaultItem();
-            RefreshPreview();
-        };
+        grpOperations.Controls.Add(new Label { Text = "Секрет:", Location = new Point(510, 30), AutoSize = true });
+        _txtSecret = new TextBox { Text = "AzPass$2026", Location = new Point(570, 27), Width = 150 };
 
-        var btnParamCtor = new Button { Text = "Конструктор з параметрами", Location = new Point(225, 72), Width = 200, Height = 32 };
-        btnParamCtor.Click += (_, _) =>
-        {
-            try
-            {
-                _currentItem = new VaultItem(_txtTitle.Text, _txtUsername.Text, _txtSecret.Text);
-                RefreshPreview();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Помилка валідації", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        };
+        var btnAddOp = new Button { Text = "Додати (vault += item)", Location = new Point(730, 25), Width = 130, Height = 30, BackColor = Color.FromArgb(230, 244, 234) };
+        btnAddOp.Click += BtnAddOp_Click;
 
-        var btnCopyCtor = new Button { Text = "Конструктор копіювання", Location = new Point(435, 72), Width = 190, Height = 32 };
-        btnCopyCtor.Click += (_, _) =>
-        {
-            if (_currentItem == null)
-            {
-                MessageBox.Show("Спочатку створіть базовий об'єкт!", "Інформація", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            _currentItem = new VaultItem(_currentItem);
-            RefreshPreview();
-        };
+        var btnRemoveOp = new Button { Text = "Видалити обраний (vault -= item)", Location = new Point(15, 75), Width = 215, Height = 30, BackColor = Color.FromArgb(252, 232, 230) };
+        btnRemoveOp.Click += BtnRemoveOp_Click;
 
-        _chkShowSecret = new CheckBox { Text = "Делегат: показати секрет", Location = new Point(640, 77), AutoSize = true };
+        var btnCompareOp = new Button { Text = "Порівняти 1-й і 2-й (< та >)", Location = new Point(240, 75), Width = 200, Height = 30 };
+        btnCompareOp.Click += BtnCompareOp_Click;
+
+        grpOperations.Controls.Add(new Label { Text = "Пошук [title]:", Location = new Point(455, 81), AutoSize = true });
+        _txtSearchTitle = new TextBox { Text = "GitHub Enterprise", Location = new Point(545, 78), Width = 175 };
+
+        var btnIndexerSearch = new Button { Text = "Знайти vault[title]", Location = new Point(730, 75), Width = 130, Height = 30 };
+        btnIndexerSearch.Click += BtnIndexerSearch_Click;
+
+        grpOperations.Controls.AddRange([_txtTitle, _txtUsername, _txtSecret, btnAddOp, btnRemoveOp, btnCompareOp, _txtSearchTitle, btnIndexerSearch]);
+
+        // 3. Вміст контейнера
+        var grpVault = new GroupBox { Text = "3. Вміст сховища (VaultContainer)", Location = new Point(15, 230), Size = new Size(875, 200) };
+        _lblVaultStatus = new Label { Text = "Статус: порожньо", Location = new Point(15, 25), AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+
+        _chkShowSecret = new CheckBox { Text = "Делегат: показати відкриті секрети", Location = new Point(620, 23), AutoSize = true };
         _chkShowSecret.CheckedChanged += (_, _) =>
         {
-            // Перемикаємо метод, на який вказує делегат
-            _activeViewFormatter = _chkShowSecret.Checked
-                ? item => item.GetDetailedView()
-                : item => item.GetMaskedView();
-            RefreshPreview();
+            _activeViewFormatter = _chkShowSecret.Checked ? x => x.GetDetailedView() : x => x.GetMaskedView();
+            RefreshVaultList();
         };
 
-        _lblItemPreview = new Label
-        {
-            Text = "Поточний об'єкт: [не створено]",
-            Location = new Point(15, 120),
-            Size = new Size(795, 55),
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = Color.FromArgb(245, 247, 250),
-            TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(10, 0, 0, 0)
-        };
+        _lstVaultItems = new ListBox { Location = new Point(15, 52), Size = new Size(845, 135), Font = new Font("Consolas", 9.5f) };
+        grpVault.Controls.AddRange([_lblVaultStatus, _chkShowSecret, _lstVaultItems]);
 
-        grpItem.Controls.AddRange([btnDefaultCtor, btnParamCtor, btnCopyCtor, _chkShowSecret, _lblItemPreview]);
-
-        var grpLog = new GroupBox { Text = "3. Журнал життєвого циклу об'єктів (Конструктори / Dispose / Фіналізатор)", Location = new Point(15, 315), Size = new Size(830, 245) };
-        _lstLifecycleLog = new ListBox { Location = new Point(15, 25), Size = new Size(800, 205), Font = new Font("Consolas", 9f) };
+        // 4. Журнал
+        var grpLog = new GroupBox { Text = "4. Журнал операцій та життєвого циклу", Location = new Point(15, 440), Size = new Size(875, 185) };
+        _lstLifecycleLog = new ListBox { Location = new Point(15, 25), Size = new Size(845, 148), Font = new Font("Consolas", 9f) };
         grpLog.Controls.Add(_lstLifecycleLog);
 
-        Controls.AddRange([grpKey, grpItem, grpLog]);
+        Controls.AddRange([grpKey, grpOperations, grpVault, grpLog]);
     }
 
-    private void BtnCreateKey_Click(object? sender, EventArgs e)
+    private void BtnAddOp_Click(object? sender, EventArgs e)
     {
-        _activeKey?.Dispose();
-        byte[] salt = RandomNumberGenerator.GetBytes(16);
-        _activeKey = new SecureKey(_txtMasterPass.Text, salt);
-    }
-
-    private void BtnDisposeKey_Click(object? sender, EventArgs e)
-    {
-        if (_activeKey == null || _activeKey.IsDisposed)
+        try
         {
-            MessageBox.Show("Активний ключ відсутній або вже знищений.", "Інформація");
+            var newItem = new VaultItem(_txtTitle.Text, _txtUsername.Text, _txtSecret.Text);
+            // Використання перевантаженого оператора += (всередині перевіряє дублікати через ==)
+            _vault += newItem;
+            RefreshVaultList();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Результат перевантаженого оператора", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void BtnRemoveOp_Click(object? sender, EventArgs e)
+    {
+        int idx = _lstVaultItems.SelectedIndex;
+        if (idx < 0)
+        {
+            MessageBox.Show("Оберіть запис у списку сховища для видалення.", "Підказка");
             return;
         }
-        _activeKey.Dispose();
+
+        // Дістаємо об'єкт через перевантажений числовий індексатор vault[idx] і видаляємо через -=
+        VaultItem target = _vault[idx];
+        _vault -= target;
+        RefreshVaultList();
     }
 
-    private void RefreshPreview()
+    private void BtnCompareOp_Click(object? sender, EventArgs e)
     {
-        if (_currentItem == null) return;
-        // Виклик методу через делегат
-        _lblItemPreview.Text = _activeViewFormatter(_currentItem);
+        if (_vault.Count < 2)
+        {
+            MessageBox.Show("Для порівняння потрібно щонайменше 2 записи у сховищі.", "Інформація");
+            return;
+        }
+
+        VaultItem first = _vault[0];
+        VaultItem second = _vault[1];
+
+        string comparison = first < second
+            ? $"'{first.Title}' створено РАНІШЕ (<) ніж '{second.Title}'."
+            : first > second
+                ? $"'{first.Title}' створено ПІЗНІШЕ (>) ніж '{second.Title}'."
+                : "Записи створені одночасно.";
+
+        MessageBox.Show(comparison, "Перевантаження операторів < та >", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private void BtnIndexerSearch_Click(object? sender, EventArgs e)
+    {
+        // Використання перевантаженого рядкового індексатора vault["назва"]
+        VaultItem? found = _vault[_txtSearchTitle.Text];
+        if (found is null)
+        {
+            MessageBox.Show($"Запис '{_txtSearchTitle.Text}' не знайдено через індексатор vault[string].", "Пошук");
+            return;
+        }
+
+        MessageBox.Show($"Знайдено через vault[\"{_txtSearchTitle.Text}\"]:\n{_activeViewFormatter(found)}", "Результат індексатора");
+    }
+
+    private void RefreshVaultList()
+    {
+        _lstVaultItems.Items.Clear();
+
+        // Використання перевантаженого унарного оператора !
+        if (!_vault)
+        {
+            _lblVaultStatus.Text = "Статус (!vault == true): Сховище порожнє (0 записів)";
+            return;
+        }
+
+        _lblVaultStatus.Text = $"Статус (!vault == false): Активних записів — {_vault.Count}";
+        for (int i = 0; i < _vault.Count; i++)
+        {
+            // Звернення через індексатор _vault[i]
+            _lstVaultItems.Items.Add($"[{i}] {_activeViewFormatter(_vault[i])}");
+        }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

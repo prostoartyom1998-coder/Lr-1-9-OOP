@@ -4,14 +4,14 @@ using ZeroKnowledgeVault.Crypto;
 namespace ZeroKnowledgeVault.Domain;
 
 /// <summary>
-/// Базовий запис у сховищі паролів. Демонструє інкапсуляцію та життєвий цикл об'єкта.
+/// Базовий запис у сховищі паролів із перевантаженням операторів рівності та порівняння.
 /// </summary>
-public class VaultItem
+public class VaultItem : IEquatable<VaultItem>
 {
     private readonly Guid _id;
-    private string _title;
-    private string _username;
-    private string _secretValue;
+    private string _title = string.Empty;
+    private string _username = string.Empty;
+    private string _secretValue = string.Empty;
     private readonly DateTime _createdAt;
 
     public Guid Id => _id;
@@ -35,9 +35,6 @@ public class VaultItem
 
     public DateTime CreatedAt => _createdAt;
 
-    /// <summary>
-    /// 1. Конструктор без параметрів (ініціалізація значеннями за замовчуванням).
-    /// </summary>
     public VaultItem()
     {
         _id = Guid.NewGuid();
@@ -49,13 +46,10 @@ public class VaultItem
         LifecycleLogger.Log($"[VaultItem:{_id.ToString()[..8]}] Конструктор БЕЗ параметрів -> '{_title}'.");
     }
 
-    /// <summary>
-    /// 2. Конструктор з параметрами.
-    /// </summary>
     public VaultItem(string title, string username, string secretValue)
     {
         _id = Guid.NewGuid();
-        Title = title; // Використовуємо властивість для валідації
+        Title = title;
         _username = username?.Trim() ?? string.Empty;
         _secretValue = secretValue ?? string.Empty;
         _createdAt = DateTime.Now;
@@ -63,9 +57,6 @@ public class VaultItem
         LifecycleLogger.Log($"[VaultItem:{_id.ToString()[..8]}] Конструктор З ПАРАМЕТРАМИ -> '{_title}'.");
     }
 
-    /// <summary>
-    /// 3. Конструктор копіювання (створює глибоку копію запису з новим унікальним ID).
-    /// </summary>
     public VaultItem(VaultItem other)
     {
         ArgumentNullException.ThrowIfNull(other);
@@ -79,9 +70,6 @@ public class VaultItem
         LifecycleLogger.Log($"[VaultItem:{_id.ToString()[..8]}] Конструктор КОПІЮВАННЯ з [{other._id.ToString()[..8]}] -> '{_title}'.");
     }
 
-    /// <summary>
-    /// Безпечне оновлення секрету тільки за наявності активного незнищеного майстер-ключа.
-    /// </summary>
     public void UpdateSecret(string newSecret, SecureKey activeKey)
     {
         ArgumentNullException.ThrowIfNull(activeKey);
@@ -91,19 +79,53 @@ public class VaultItem
         LifecycleLogger.Log($"[VaultItem:{_id.ToString()[..8]}] Секрет оновлено під захистом ключа [{activeKey.KeyId.ToString()[..8]}].");
     }
 
-    /// <summary>
-    /// Метод для делегата: повертає масковане подання (Zero-Knowledge перегляд).
-    /// </summary>
-    public string GetMaskedView()
-    {
-        return $"ID: {_id.ToString()[..8]} | Назва: {_title} | Логін: {_username} | Секрет: •••••••• | Створено: {_createdAt:g}";
-    }
+    public string GetMaskedView() =>
+        $"[{_id.ToString()[..8]}] {_title} | Логін: {_username} | Секрет: •••••••• | {_createdAt:HH:mm:ss}";
+
+    public string GetDetailedView() =>
+        $"[{_id.ToString()[..8]}] {_title} | Логін: {_username} | Секрет: {_secretValue} | {_createdAt:HH:mm:ss}";
+
+    // ===== ПЕРЕВАНТАЖЕННЯ ОПЕРАТОРІВ (Лабораторна №2) =====
 
     /// <summary>
-    /// Метод для делегата: повертає повне подання з відкритим секретом.
+    /// Два записи вважаються логічними дублікатами, якщо збігаються їхні Назва та Логін (без урахування регістру).
     /// </summary>
-    public string GetDetailedView()
+    public bool Equals(VaultItem? other)
     {
-        return $"ID: {_id.ToString()[..8]} | Назва: {_title} | Логін: {_username} | Секрет: {_secretValue} | Створено: {_createdAt:g}";
+        if (other is null) return false;
+        if (ReferenceEquals(this, other)) return true;
+
+        return string.Equals(_title, other._title, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(_username, other._username, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public override bool Equals(object? obj) => Equals(obj as VaultItem);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(_title.ToLowerInvariant(), _username.ToLowerInvariant());
+
+    public static bool operator ==(VaultItem? left, VaultItem? right)
+    {
+        if (left is null) return right is null;
+        return left.Equals(right);
+    }
+
+    public static bool operator !=(VaultItem? left, VaultItem? right) => !(left == right);
+
+    /// <summary>
+    /// Порівняння за часом створення (старіший запис вважається "меншим").
+    /// </summary>
+    public static bool operator <(VaultItem left, VaultItem right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return left._createdAt < right._createdAt;
+    }
+
+    public static bool operator >(VaultItem left, VaultItem right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return left._createdAt > right._createdAt;
     }
 }
